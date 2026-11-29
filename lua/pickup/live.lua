@@ -227,8 +227,12 @@ function _M.to_json(r, with_token)
         ws_path = "/ws/live/" .. r.id,
         ice_servers = { { urls = pconfig.stun_urls } },
     }
-    -- cjson would encode an empty table as {}; RTCPeerConnection needs [].
-    if #pconfig.stun_urls == 0 then out.ice_servers = cjson.empty_array end
+    -- cjson encodes an empty table as {}, but RTCPeerConnection needs [].
+    -- Use the array metatable: cjson.empty_array (a lightuserdata sentinel)
+    -- encodes to nothing on arm64 LuaJIT and produced invalid JSON there.
+    if #pconfig.stun_urls == 0 then
+        out.ice_servers = setmetatable({}, cjson.array_mt)
+    end
     if with_token then out.token = r.token end
     return out
 end
