@@ -109,8 +109,8 @@ def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, er
     ctx.close()
     print("encrypted share ok")
 
-    if args.browser != "chromium":
-        return
+    if not page.evaluate("() => !!window.RTCPeerConnection"):
+        raise AssertionError(args.browser + " has no WebRTC: live transfer cannot be tested")
 
     # ---- live transfer: direct (WebRTC), nothing stored on the server ------
     before = shares_count(page, base, pw)
