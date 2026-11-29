@@ -10,7 +10,8 @@
     maxFiles: Number(section.getAttribute('data-max-files')),
     expiryDefault: Number(section.getAttribute('data-expiry-default')),
     expiryChoices: (section.getAttribute('data-expiry-choices') || '').split(',').map(Number).filter(Boolean),
-    p2pMax: Number(section.getAttribute('data-p2p-max') || 0)
+    p2pMax: Number(section.getAttribute('data-p2p-max') || 0),
+    allowPlain: section.getAttribute('data-allow-plaintext') === '1'
   };
   var C = window.PBCrypto;
   var canEncrypt = !!(C && C.available);
@@ -335,7 +336,11 @@
       if (total <= cfg.p2pMax) return startLive();
       showError('文件总大小超过直连上限 ' + PB.size(cfg.p2pMax) + '，改为加密上传到服务器。');
     }
-    if (canEncrypt && ((e2eBox && e2eBox.checked) || (liveBox && liveBox.checked))) {
+    if (!cfg.allowPlain && !canEncrypt) {
+      failed(httpError(0, '这个浏览器不支持加密（需要 HTTPS 和较新的浏览器），无法发送。'));
+      return;
+    }
+    if (canEncrypt && (!cfg.allowPlain || (e2eBox && e2eBox.checked) || (liveBox && liveBox.checked))) {
       startBtn.textContent = '正在加密并上传…';
       encryptedSend(queue, {}).then(function (res) {
         busy = false; unlockScreen();

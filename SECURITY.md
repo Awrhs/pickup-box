@@ -45,9 +45,11 @@ pickup-box is meant to run behind the bundled Caddy reverse proxy (HTTPS).
 - **Transport**: every request must arrive over HTTPS (directly or via the
   reverse proxy's `X-Forwarded-Proto`); plain HTTP is refused except on
   localhost, or when `PICKUP_ALLOW_HTTP=true` is set for testing.
-- **End-to-end encryption is the default** on the send page. Unticking it
-  makes a plain share: still HTTPS in transit, but stored unencrypted on the
-  server, which is what enables server-side previews, zip and code-only pickup.
+- **Every share is end-to-end encrypted** by default: the server refuses to
+  create unencrypted shares and the send page has no plaintext option.
+  Operators who want code-only pickup, server previews and zip can opt in with
+  `PICKUP_ALLOW_PLAINTEXT=true` (such shares are HTTPS in transit but stored
+  unencrypted). Live transfers still pair by pickup code (DTLS end to end).
 - **Storage** is content-addressed by SHA-256. Expired or revoked shares stop
   working immediately; their files are deleted by the garbage collector once
   no live share references them.

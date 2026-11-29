@@ -59,6 +59,8 @@ jobs:
           echo "PICKUP_PUBLIC_URL=$PUBLIC_URL" >> "$PICKUP_DIR/.env"
           # Caddy sees plain HTTP from the tunnel; visitors use Cloudflare's HTTPS.
           echo "PICKUP_ALLOW_HTTP=true" >> "$PICKUP_DIR/.env"
+          # The test suite also covers plaintext shares.
+          echo "PICKUP_ALLOW_PLAINTEXT=true" >> "$PICKUP_DIR/.env"
           cd "$PICKUP_DIR" && docker compose up -d
 
       - name: Wait until it answers on the public hostname

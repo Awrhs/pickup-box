@@ -584,6 +584,24 @@ class T:
         st, _ = self.api("POST", "/api/shares", {"files": [{"hash": h, "name": "x"}], "live_room": "nosuchroom"})
         check("unknown live room refused", st == 409)
 
+    def plaintext_off_tests(self):
+        print("== default policy: end-to-end encrypted shares only")
+        st, cfg = self.c.req("GET", "/api/config")[0], json.loads(self.c.req("GET", "/api/config")[2])
+        check("plaintext shares disabled by default", cfg.get("allow_plaintext") is False, str(cfg))
+        h, _, _ = self.tus_upload(os.urandom(100), "encrypted.bin")
+        st, body = self.api("POST", "/api/shares", {"files": [{"hash": h, "name": "a.txt"}], "expires_in": 3600})
+        check("plaintext share refused", st == 403 and body.get("error") == "plaintext_disabled", str(body))
+        mp, ct = multipart([("a.txt", b"plain")])
+        st, _, _ = self.c.req("POST", "/api/upload", mp, dict(self.auth(), **{"Content-Type": ct}))
+        check("plaintext multipart upload refused", st == 403)
+        h2, _, _ = self.tus_upload(os.urandom(60), "encrypted.bin")
+        st, body = self.api("POST", "/api/shares", {"files": [{"hash": h2, "name": "0.manifest"},
+                                                              {"hash": h, "name": "1.bin"}],
+                                                    "encrypted": True, "expires_in": 3600})
+        check("encrypted share accepted", st == 201 and body.get("encrypted") is True, str(body))
+        st, _, html = self.c.req("GET", "/")
+        check("send page offers no plaintext option", b'id="e2e-mode"' not in html)
+
     def gc_tests(self):
         print("== garbage collection")
         data = os.urandom(4096)
@@ -643,7 +661,8 @@ def main():
     if args.only:
         groups = {"basics": t.basics, "auth": t.auth_tests, "uploads": t.upload_tests,
                   "shares": t.share_tests, "visits": t.visit_tests,
-                  "lifecycle": t.lifecycle_tests, "live": t.live_tests, "gc": t.gc_tests}
+                  "lifecycle": t.lifecycle_tests, "live": t.live_tests, "gc": t.gc_tests,
+                  "plaintext_off": t.plaintext_off_tests}
         for g in args.only.split(","):
             groups[g.strip()]()
     else:

@@ -35,6 +35,7 @@ local MESSAGES = {
     bad_json = "请求格式错误", no_free_code = "暂时无法分配取件码，请重试",
     live_disabled = "实时传未启用", too_large_for_live = "文件太大，不能直连传输",
     live_room_gone = "实时传房间已过期，请重新发送",
+    plaintext_disabled = "本服务只接受端到端加密的分享",
 }
 
 local function json(status, obj)
@@ -85,7 +86,7 @@ function _M.config()
         max_files = pconfig.max_files, default_expiry = pconfig.default_expiry,
         min_expiry = pconfig.min_expiry, max_expiry = pconfig.max_expiry,
         expiry_choices = pconfig.expiry_choices, code_length = pconfig.code_length,
-        p2p_max_bytes = pconfig.p2p_max_bytes,
+        p2p_max_bytes = pconfig.p2p_max_bytes, allow_plaintext = pconfig.allow_plaintext,
     })
 end
 
@@ -101,6 +102,9 @@ end
 
 function _M.upload()
     local subject = apikey.require()
+    -- Multipart uploads arrive as plaintext; only allowed when plaintext
+    -- shares are enabled (browsers encrypt and use tus instead).
+    if not pconfig.allow_plaintext then return fail(403, "plaintext_disabled") end
     local got, code, status = upload.receive_multipart(subject)
     if not got then return fail(status, code) end
     local out = {}
@@ -125,6 +129,9 @@ function _M.create_share()
     local subject = apikey.require()
     local body = read_json()
     if not body then return fail(400, "bad_json") end
+    if body.encrypted ~= true and not pconfig.allow_plaintext then
+        return fail(403, "plaintext_disabled")
+    end
     local room
     if body.live_room ~= nil then
         room = require("pickup.live").get(tostring(body.live_room))

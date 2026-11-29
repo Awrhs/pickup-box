@@ -96,6 +96,13 @@ jobs:
           docker compose up -d --no-build
           for i in $(seq 1 60); do curl -sf http://127.0.0.1/readyz >/dev/null && break; sleep 1; done
           curl -s http://127.0.0.1/readyz; echo
+      - name: Default policy (encrypted shares only)
+        run: python3 -I tools/e2e.py --base http://127.0.0.1 --password ci-owner-password-123 --only plaintext_off
+      - name: Enable plaintext shares for the full feature suite
+        run: |
+          echo 'PICKUP_ALLOW_PLAINTEXT=true' >> .env
+          docker compose up -d --no-build --force-recreate
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1/readyz >/dev/null && break; sleep 1; done
       - name: End-to-end tests
         run: |
           python3 -I tools/e2e.py --base http://127.0.0.1 --password ci-owner-password-123 \
@@ -143,7 +150,7 @@ jobs:
           cache-from: type=gha
       - name: Start
         run: |
-          echo 'PICKUP_PASSWORD=ci-browser-password-123' > .env
+          printf 'PICKUP_PASSWORD=ci-browser-password-123\nPICKUP_ALLOW_PLAINTEXT=true\n' > .env
           mkdir -p logs browser-shots
           docker compose up -d --no-build
           for i in $(seq 1 60); do curl -sf http://127.0.0.1/readyz >/dev/null && break; sleep 1; done
@@ -185,6 +192,7 @@ jobs:
           PICKUP_DIR: ${{ runner.temp }}/pb
           PICKUP_DOMAIN: localhost
           PICKUP_PASSWORD: ci-deploy-password-123
+          PICKUP_ALLOW_PLAINTEXT: "true"
           PICKUP_VERSION: ci
         run: |
           sh deploy/install.sh
@@ -257,6 +265,7 @@ jobs:
           PICKUP_DIR: ${{ runner.temp }}/pb
           PICKUP_DOMAIN: ""
           PICKUP_VERSION: ci
+          PICKUP_ALLOW_PLAINTEXT: "true"
         run: |
           sh deploy/install.sh < /dev/null | tee install.log
           grep -q "上传密码" install.log
@@ -311,6 +320,7 @@ jobs:
           PICKUP_MODE: proxy
           PICKUP_DOMAIN: localhost
           PICKUP_PASSWORD: ci-proxy-password-123
+          PICKUP_ALLOW_PLAINTEXT: "true"
           PICKUP_VERSION: ci
         run: |
           sh deploy/install.sh < /dev/null
@@ -391,6 +401,7 @@ jobs:
           PICKUP_DIR: ${{ runner.temp }}/pb
           PICKUP_DOMAIN: localhost
           PICKUP_PASSWORD: ci-published-password-123
+          PICKUP_ALLOW_PLAINTEXT: "true"
           PICKUP_VERSION: sha-${{ github.sha }}
         run: |
           sh deploy/install.sh

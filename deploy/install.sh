@@ -104,6 +104,7 @@ else
         if [ -n "${PICKUP_IMAGE:-}" ]; then echo "PICKUP_IMAGE=$PICKUP_IMAGE"; fi
         if [ -n "${CADDY_IMAGE:-}" ]; then echo "CADDY_IMAGE=$CADDY_IMAGE"; fi
         if [ -n "${PICKUP_MEM_LIMIT:-}" ]; then echo "PICKUP_MEM_LIMIT=$PICKUP_MEM_LIMIT"; fi
+        if [ -n "${PICKUP_ALLOW_PLAINTEXT:-}" ]; then echo "PICKUP_ALLOW_PLAINTEXT=$PICKUP_ALLOW_PLAINTEXT"; fi
     } > .env
 fi
 

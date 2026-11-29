@@ -107,7 +107,8 @@ function _M.index(err_msg)
 
         '<section class="card" id="send" data-max-file="', pconfig.max_file_bytes,
         '" data-max-files="', pconfig.max_files, '" data-expiry-default="', pconfig.default_expiry,
-        '" data-expiry-choices="', table.concat(choices, ","), '" data-p2p-max="', pconfig.p2p_max_bytes, '">',
+        '" data-expiry-choices="', table.concat(choices, ","), '" data-p2p-max="', pconfig.p2p_max_bytes,
+        '" data-allow-plaintext="', pconfig.allow_plaintext and "1" or "0", '">',
         '<h2>发送文件</h2>',
         '<noscript><p class="muted">发送文件需要启用 JavaScript（取件不需要）。</p></noscript>',
         '<form id="login" class="stack" hidden>',
@@ -123,7 +124,9 @@ function _M.index(err_msg)
         '</select></label><label class="grow">备注 <input id="title" maxlength="60" placeholder="可选"></label></div>',
         '<div class="opts checks">',
         '<label><input type="checkbox" id="live-mode"> 对方现在在线：直接传给对方（不经服务器，失败时自动改为加密上传）</label>',
-        '<label><input type="checkbox" id="e2e-mode" checked> 端到端加密（推荐：服务器看不到文件，对方用完整链接打开。取消勾选则可只凭取件码取件）</label>',
+        pconfig.allow_plaintext
+            and '<label><input type="checkbox" id="e2e-mode" checked> 端到端加密（推荐：服务器看不到文件，对方用完整链接打开。取消勾选则可只凭取件码取件）</label>'
+            or '<p class="muted small">🔒 所有文件都在你的浏览器里端到端加密后才上传，服务器看不到文件内容和文件名。</p>',
         '</div>',
         '<button id="start" class="btn primary wide" disabled>开始发送</button>',
         '<p class="error" id="send-error" role="alert" hidden></p>',
@@ -133,7 +136,7 @@ function _M.index(err_msg)
         '<div id="result" hidden></div>',
         '</section>',
     })
-    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/app.js?v=7" } }))
+    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/app.js?v=8" } }))
 end
 
 -- GET /c?code=123456 and /c/123456

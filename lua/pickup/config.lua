@@ -103,6 +103,10 @@ _M.metrics_token    = env("PICKUP_METRICS_TOKEN")
 -- localhost) unless this is explicitly enabled, for tests only.
 _M.allow_http = (env("PICKUP_ALLOW_HTTP") or ""):lower() == "true"
 
+-- Plaintext shares (stored unencrypted: code-only pickup, server previews,
+-- zip) are disabled by default; every share must be end-to-end encrypted.
+_M.allow_plaintext = (env("PICKUP_ALLOW_PLAINTEXT") or ""):lower() == "true"
+
 -- Live (peer-to-peer) transfers.
 -- Largest total size sent directly between browsers; bigger sends go through
 -- the server (end-to-end encrypted). 0 disables live transfers.
