@@ -42,8 +42,12 @@ pickup-box is meant to run behind the bundled Caddy reverse proxy (HTTPS).
   6-digit pickup code alone cannot decrypt — recipients need the full link.
   As with any web app, the JavaScript doing the encryption is served by the
   same server, so a compromised server could ship altered code.
-- **Plain shares** (the default) are protected in transit by HTTPS but stored
-  unencrypted, which is what makes previews, zip and code-only pickup work.
+- **Transport**: every request must arrive over HTTPS (directly or via the
+  reverse proxy's `X-Forwarded-Proto`); plain HTTP is refused except on
+  localhost, or when `PICKUP_ALLOW_HTTP=true` is set for testing.
+- **End-to-end encryption is the default** on the send page. Unticking it
+  makes a plain share: still HTTPS in transit, but stored unencrypted on the
+  server, which is what enables server-side previews, zip and code-only pickup.
 - **Storage** is content-addressed by SHA-256. Expired or revoked shares stop
   working immediately; their files are deleted by the garbage collector once
   no live share references them.

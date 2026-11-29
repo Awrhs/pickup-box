@@ -46,11 +46,13 @@
       var btn = PB.el('button', { class: 'btn', type: 'button', text: '下载' });
       var state = PB.el('span', { class: 'size', text: PB.size(f.size) });
       btn.addEventListener('click', function () { download(i, btn, state); });
-      list.appendChild(PB.el('li', { class: 'file-row' }, [
+      var row = PB.el('li', { class: 'file-row' }, [
         PB.el('span', { class: 'name', text: f.name }), state, btn
-      ]));
-      f.btn = btn; f.state = state;
+      ]);
+      list.appendChild(row);
+      f.btn = btn; f.state = state; f.row = row;
     });
+    previews(m.files);
     allBox.hidden = m.files.length < 2;
     allBox.querySelector('button').addEventListener('click', function () {
       var p = Promise.resolve();
@@ -60,16 +62,41 @@
     say('解密失败：链接不完整或密钥不正确，或者分享已失效。', true);
   });
 
+  // Images are decrypted here and shown as previews (the server cannot make
+  // thumbnails of ciphertext). Small files only, one after another.
+  var PREVIEW_MAX = 15 * 1024 * 1024;
+  var cache = {};
+  function previews(files) {
+    var p = Promise.resolve();
+    files.forEach(function (f, i) {
+      if (!/^image\/(jpeg|png|gif|webp|avif)$/.test(f.type || '') || f.size > PREVIEW_MAX) return;
+      p = p.then(function () { return decryptFile(i); }).then(function (blob) {
+        var img = PB.el('img', { class: 'e2e-thumb', alt: f.name, src: URL.createObjectURL(blob) });
+        f.row.insertBefore(img, f.row.firstChild);
+      }).catch(function () {});
+    });
+  }
+
+  function decryptFile(i, onProgress) {
+    if (cache[i]) return Promise.resolve(cache[i]);
+    var f = manifest.files[i];
+    return fetch(fileUrl(i + 2), { credentials: 'same-origin' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return C.decryptResponse(key, C.unb64u(f.nonce), r, onProgress);
+    }).then(function (blob) {
+      var typed = new Blob([blob], { type: f.type || 'application/octet-stream' });
+      if (f.size <= PREVIEW_MAX) cache[i] = typed;
+      return typed;
+    });
+  }
+
   function download(i, btn, state) {
     var f = manifest.files[i];
     btn.disabled = true;
-    return fetch(fileUrl(i + 2), { credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return C.decryptResponse(key, C.unb64u(f.nonce), r, function (n) {
-        state.textContent = Math.floor(n / Math.max(1, f.size) * 100) + '%';
-      });
+    return decryptFile(i, function (n) {
+      state.textContent = Math.floor(n / Math.max(1, f.size) * 100) + '%';
     }).then(function (blob) {
-      save(new Blob([blob], { type: f.type || 'application/octet-stream' }), f.name);
+      save(blob, f.name);
       state.textContent = '✓ ' + PB.size(f.size);
       btn.disabled = false;
     }).catch(function () {

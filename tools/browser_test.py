@@ -61,6 +61,8 @@ def start_send(page, base, files, live=False, e2e=False, query=""):
         page.check("#live-mode")
     if e2e:
         page.check("#e2e-mode")
+    else:
+        page.uncheck("#e2e-mode")
     page.click("#start")
 
 
@@ -95,6 +97,8 @@ def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, er
     rp.goto(link)
     wait_decrypted(rp)
     expect(rp.locator("#e2e-files")).to_contain_text("note.txt")
+    wait_js(rp, "() => { const i = document.querySelector('#e2e-files img.e2e-thumb');"
+                " return !!(i && i.complete && i.naturalWidth > 0); }")
     d = download_row(rp, "note.txt", "下载")
     assert d.suggested_filename == "note.txt" and read(d.path()) == read(note)
     d = download_row(rp, os.path.basename(photo), "下载")
@@ -223,6 +227,10 @@ def main():
         # ---- sender: pick files and send ----------------------------------
         page.set_input_files("#files", [photo, note, big])
         expect(page.locator("#queue li")).to_have_count(3)
+        # End-to-end encryption is on by default; this flow tests a plain
+        # share (pickup code, server previews, zip).
+        expect(page.locator("#e2e-mode")).to_be_checked()
+        page.uncheck("#e2e-mode")
         expect(page.locator("#start")).to_be_enabled()
         page.select_option("#expiry", "86400")
         page.fill("#title", "周末照片")

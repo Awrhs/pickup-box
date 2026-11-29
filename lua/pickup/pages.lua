@@ -77,7 +77,7 @@ local function layout(title, body, opts)
         '<meta name="referrer" content="no-referrer">',
         '<meta name="robots" content="noindex,nofollow">',
         '<title>', esc(title), '</title>',
-        '<link rel="stylesheet" href="/static/app.css?v=5">', head_extra, scripts,
+        '<link rel="stylesheet" href="/static/app.css?v=6">', head_extra, scripts,
         '</head><body><header class="top"><a class="brand" href="/">', esc(pconfig.site_name),
         '</a></header><main>', body,
         '</main><footer class="foot">由 pickup-box 提供 · 文件到期后自动删除</footer></body></html>',
@@ -123,7 +123,7 @@ function _M.index(err_msg)
         '</select></label><label class="grow">备注 <input id="title" maxlength="60" placeholder="可选"></label></div>',
         '<div class="opts checks">',
         '<label><input type="checkbox" id="live-mode"> 对方现在在线：直接传给对方（不经服务器，失败时自动改为加密上传）</label>',
-        '<label><input type="checkbox" id="e2e-mode"> 端到端加密（服务器看不到文件；对方需打开完整链接，不支持缩略图预览）</label>',
+        '<label><input type="checkbox" id="e2e-mode" checked> 端到端加密（推荐：服务器看不到文件，对方用完整链接打开。取消勾选则可只凭取件码取件）</label>',
         '</div>',
         '<button id="start" class="btn primary wide" disabled>开始发送</button>',
         '<p class="error" id="send-error" role="alert" hidden></p>',
@@ -275,7 +275,7 @@ function _M.pickup_encrypted(share, t)
         '<ul class="file-list" id="e2e-files"></ul></section>',
     })
     return send(200, layout("加密分享 - " .. pconfig.site_name, body,
-        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/e2e.js?v=1" } }))
+        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/e2e.js?v=2" } }))
 end
 
 -- Live transfer recipient page: /l/<room>

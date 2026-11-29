@@ -99,6 +99,10 @@ _M.min_password_len = int_env("PICKUP_MIN_PASSWORD_LENGTH", 12, 8, 128)
 -- it /metrics only answers requests from inside the container.
 _M.metrics_token    = env("PICKUP_METRICS_TOKEN")
 
+-- Transport encryption: everything is refused over plain HTTP (except on
+-- localhost) unless this is explicitly enabled, for tests only.
+_M.allow_http = (env("PICKUP_ALLOW_HTTP") or ""):lower() == "true"
+
 -- Live (peer-to-peer) transfers.
 -- Largest total size sent directly between browsers; bigger sends go through
 -- the server (end-to-end encrypted). 0 disables live transfers.

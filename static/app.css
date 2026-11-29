@@ -114,3 +114,4 @@ input, select { font: inherit; color: var(--text); background: var(--card); bord
 .file-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-row .size { color: var(--muted); font-size: .85rem; }
 .file-row .btn { padding: 6px 12px; font-size: .85rem; }
+.file-row .e2e-thumb { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; flex: none; }

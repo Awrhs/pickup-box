@@ -161,8 +161,12 @@ CONF
     fi
     say "然后打开 https://$domain"
 else
-    if [ -n "$domain" ]; then url="https://$domain"; else url="http://<服务器IP>"; fi
-    say "完成！打开 $url"
+    if [ -n "$domain" ]; then
+        say "完成！打开 https://$domain"
+    else
+        say "已启动（未配置域名）。为保证传输加密，外部的 HTTP 访问会被拒绝；"
+        say "请设置 PICKUP_DOMAIN 后重新运行，或在本机用 http://localhost 测试。"
+    fi
 fi
 if [ -n "$generated" ]; then
     say "上传密码（已保存在 $DIR/.env）: $(sed -n 's/^PICKUP_PASSWORD=//p' .env)"

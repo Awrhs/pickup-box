@@ -260,6 +260,11 @@ class T:
         check("me page 200", st == 200)
         st, _, _ = self.c.req("GET", "/metrics")
         check("metrics hidden from outside", st == 404)
+        if self.c.scheme == "http":
+            st, _, body = self.c.req("GET", "/", headers={"Host": "files.example.com"})
+            check("plain HTTP refused for a public host name", st == 403 and "HTTPS" in body.decode())
+            st, _, _ = self.c.req("GET", "/healthz", headers={"Host": "files.example.com"})
+            check("health check still answers over HTTP", st == 200)
         st, _, _ = self.c.req("GET", "/__blob/images.db")
         check("internal blob location hidden", st == 404)
         st, _, _ = self.c.req("GET", "/p/../../etc/passwd")
