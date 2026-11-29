@@ -155,7 +155,7 @@ def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, er
     d = download_row(rp, "note.txt", "下载")
     assert read(d.path()) == read(note)
     rp.screenshot(path=f"{args.shots}/9-live-fallback.png", full_page=True)
-    expect(page.locator(".result")).to_contain_text("直连没有成功", timeout=30_000)
+    expect(page.locator("#result .result")).to_contain_text("直连没有成功", timeout=30_000)
     ctx.close()
     print("live fallback ok (encrypted server copy, same code)")
 
