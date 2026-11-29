@@ -202,6 +202,7 @@ class T:
         if body is not None:
             h["Content-Type"] = "application/json"
         st, hd, data = self.c.req(method, path, body, h)
+        self.last_raw = (st, hd, data)
         try:
             return st, json.loads(data or b"null")
         except ValueError:
@@ -511,7 +512,8 @@ class T:
         st, _ = self.api("POST", "/api/live", {"files": [{"size": 10 ** 15}]})
         check("live room refuses sizes over the direct limit", st == 413)
         st, room = self.api("POST", "/api/live", {"files": [{"size": 5}, {"size": 7}]})
-        check("live room created", st == 201 and room and len(room.get("code", "")) == 6 and room.get("token"), str(room))
+        check("live room created", st == 201 and room and len(room.get("code", "")) == 6 and room.get("token"),
+              repr(self.last_raw)[:600])
         check("ice_servers is a JSON array", isinstance(room.get("ice_servers"), list), str(room.get("ice_servers")))
         rid, code = room["room"], room["code"]
 
