@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Added
+- Live transfer (P2P): when the recipient is online, files go browser to
+  browser over WebRTC (DTLS); if that fails, the remaining files are
+  encrypted in the browser and uploaded, under the same pickup code.
+- End-to-end encrypted sends: AES-256-GCM in the browser, encrypted file
+  names, key only in the link fragment; the server stores ciphertext only.
+- Optional coturn (STUN-only) service for NAT traversal.
 - File and photo pickup service: shares with a link, a 6-digit pickup code,
   QR code, expiry, optional visit limit, revoke and extend.
 - Send page with resumable uploads (tus) and a "my shares" page; pickup
