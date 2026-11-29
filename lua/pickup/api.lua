@@ -11,6 +11,11 @@
 --   POST   /api/shares/<id>/preview     owner link that does not count a visit
 --   DELETE /api/shares/<id>             same as revoke
 --   GET    /api/blobs/<sha256>          (admin) is this blob stored?
+--   POST   /api/live                    {files:[{size}]} -> live room for a
+--                                        direct (WebRTC) transfer
+--   POST   /api/shares with "encrypted": true marks an end-to-end encrypted
+--          share; with "live_room": <id> it reuses that room's pickup code
+--          and redirects a waiting recipient to it.
 local cjson = require "cjson.safe"
 local apikey = require "image.apikey"
 local upload = require "image.upload"
@@ -28,6 +33,8 @@ local MESSAGES = {
     quota_exceeded = "上传额度已用完", disk_full = "服务器存储空间不足",
     file_too_large = "文件超过大小上限", not_found = "分享不存在", not_live = "分享已失效",
     bad_json = "请求格式错误", no_free_code = "暂时无法分配取件码，请重试",
+    live_disabled = "实时传未启用", too_large_for_live = "文件太大，不能直连传输",
+    live_room_gone = "实时传房间已过期，请重新发送",
 }
 
 local function json(status, obj)
@@ -78,6 +85,7 @@ function _M.config()
         max_files = pconfig.max_files, default_expiry = pconfig.default_expiry,
         min_expiry = pconfig.min_expiry, max_expiry = pconfig.max_expiry,
         expiry_choices = pconfig.expiry_choices, code_length = pconfig.code_length,
+        p2p_max_bytes = pconfig.p2p_max_bytes,
     })
 end
 
@@ -117,10 +125,17 @@ function _M.create_share()
     local subject = apikey.require()
     local body = read_json()
     if not body then return fail(400, "bad_json") end
+    local room
+    if body.live_room ~= nil then
+        room = require("pickup.live").get(tostring(body.live_room))
+        if not room or room.owner ~= subject.hash then return fail(409, "live_room_gone") end
+    end
     local share, code, status = shares.create(subject, body.files, {
         expires_in = expiry_arg(body.expires_in), max_visits = body.max_visits, title = body.title,
+        encrypted = body.encrypted == true, code = room and room.code or nil,
     })
     if not share then return fail(status, code) end
+    if room then require("pickup.live").set_fallback(room, share.slug) end
     return json(201, shares.to_json(share, shares.files(share.id)))
 end
 
@@ -173,6 +188,14 @@ function _M.dispatch()
         if method == "POST" then return _M.create_share() end
         if method == "GET" then return _M.list_shares() end
         return fail(405, "method_not_allowed")
+    end
+    if uri == "/api/live" and method == "POST" then
+        local subject = apikey.require()
+        local body = read_json()
+        if not body then return fail(400, "bad_json") end
+        local r, code, status = require("pickup.live").create(subject, body.files)
+        if not r then return fail(status, code) end
+        return json(201, require("pickup.live").to_json(r, true))
     end
     local blob = uri:match("^/api/blobs/(%x+)$")
     if blob and method == "GET" then

@@ -41,13 +41,22 @@ function _M.human_duration(sec)
 end
 
 local CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
-    .. "media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    .. "media-src 'self' blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+
+-- connect-src: same origin, plus this host's WebSocket URLs (older Safari
+-- does not count ws:/wss: as 'self').
+local function csp()
+    local host = ngx.var.http_host or ngx.var.host or ""
+    if not host:match("^[%w%.%-:%[%]]+$") then host = "" end
+    local ws = host ~= "" and (" wss://" .. host .. " ws://" .. host) or ""
+    return CSP .. "; connect-src 'self'" .. ws
+end
 
 local function send(status, html)
     ngx.status = status
     ngx.header["Content-Type"] = "text/html; charset=utf-8"
     ngx.header["Cache-Control"] = "no-store"
-    ngx.header["Content-Security-Policy"] = CSP
+    ngx.header["Content-Security-Policy"] = csp()
     ngx.header["X-Frame-Options"] = "DENY"
     ngx.header["Referrer-Policy"] = "no-referrer"
     ngx.header["X-Content-Type-Options"] = "nosniff"
@@ -68,7 +77,7 @@ local function layout(title, body, opts)
         '<meta name="referrer" content="no-referrer">',
         '<meta name="robots" content="noindex,nofollow">',
         '<title>', esc(title), '</title>',
-        '<link rel="stylesheet" href="/static/app.css?v=4">', head_extra, scripts,
+        '<link rel="stylesheet" href="/static/app.css?v=5">', head_extra, scripts,
         '</head><body><header class="top"><a class="brand" href="/">', esc(pconfig.site_name),
         '</a></header><main>', body,
         '</main><footer class="foot">由 pickup-box 提供 · 文件到期后自动删除</footer></body></html>',
@@ -98,7 +107,7 @@ function _M.index(err_msg)
 
         '<section class="card" id="send" data-max-file="', pconfig.max_file_bytes,
         '" data-max-files="', pconfig.max_files, '" data-expiry-default="', pconfig.default_expiry,
-        '" data-expiry-choices="', table.concat(choices, ","), '">',
+        '" data-expiry-choices="', table.concat(choices, ","), '" data-p2p-max="', pconfig.p2p_max_bytes, '">',
         '<h2>发送文件</h2>',
         '<noscript><p class="muted">发送文件需要启用 JavaScript（取件不需要）。</p></noscript>',
         '<form id="login" class="stack" hidden>',
@@ -112,14 +121,19 @@ function _M.index(err_msg)
         '<label>可打开次数 <select id="visits"><option value="0">不限</option>',
         '<option value="1">1 次</option><option value="3">3 次</option><option value="10">10 次</option>',
         '</select></label><label class="grow">备注 <input id="title" maxlength="60" placeholder="可选"></label></div>',
+        '<div class="opts checks">',
+        '<label><input type="checkbox" id="live-mode"> 对方现在在线：直接传给对方（不经服务器，失败时自动改为加密上传）</label>',
+        '<label><input type="checkbox" id="e2e-mode"> 端到端加密（服务器看不到文件；对方需打开完整链接，不支持缩略图预览）</label>',
+        '</div>',
         '<button id="start" class="btn primary wide" disabled>开始发送</button>',
         '<p class="error" id="send-error" role="alert" hidden></p>',
         '<p class="muted small"><span id="usage"></span> <a href="/me">我的分享</a> · ',
         '<a href="#" id="logout">退出登录</a></p></div>',
+        '<div id="live-panel" hidden></div>',
         '<div id="result" hidden></div>',
         '</section>',
     })
-    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=1", "/static/app.js?v=4" } }))
+    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/app.js?v=5" } }))
 end
 
 -- GET /c?code=123456 and /c/123456
@@ -134,11 +148,11 @@ function _M.code_lookup(code)
         return _M.index("取件码是 " .. pconfig.code_length .. " 位数字，请检查后重试。")
     end
     local share = shares.get_by_code(code)
-    if not share then
-        guard.fail("code")
-        return _M.index("取件码不正确，或者分享已经过期。")
-    end
-    return ngx.redirect("/p/" .. share.slug, 302)
+    if share then return ngx.redirect("/p/" .. share.slug, 302) end
+    local room = require("pickup.live").by_code(code)
+    if room then return ngx.redirect("/l/" .. room.id, 302) end
+    guard.fail("code")
+    return _M.index("取件码不正确，或者分享已经过期。")
 end
 
 -- --------------------------------------------------------- pickup page --
@@ -213,6 +227,8 @@ function _M.pickup(slug)
         return ngx.redirect("/p/" .. slug .. "?t=" .. ngx.escape_uri(shares.mint_token(share)), 302)
     end
 
+    if tonumber(share.encrypted) == 1 then return _M.pickup_encrypted(share, t) end
+
     local list = shares.files(share.id)
     local tiles = {}
     for _, f in ipairs(list) do tiles[#tiles + 1] = file_tile(share, f, t) end
@@ -237,6 +253,67 @@ function _M.pickup(slug)
         '<ul class="grid">', table.concat(tiles), '</ul></section>',
     })
     return send(200, layout(title .. " - " .. pconfig.site_name, body))
+end
+
+-- End-to-end encrypted share: the server only has ciphertext, so the page is
+-- a shell; static/e2e.js reads the key from the URL fragment (never sent to
+-- the server), decrypts the file list and the files in the browser.
+function _M.pickup_encrypted(share, t)
+    local now = ngx.time()
+    local meta = { _M.human_duration(share.expires_at - now) .. "后过期" }
+    local maxv = tonumber(share.max_visits) or 0
+    if maxv > 0 then
+        meta[#meta + 1] = "还可打开 " .. math.max(0, maxv - share.visit_count) .. " 次"
+    end
+    local body = table.concat({
+        '<section class="pickup" id="e2e" data-slug="', share.slug, '" data-token="', esc(t),
+        '" data-count="', tonumber(share.file_count) or 0, '">',
+        '<h1>加密分享</h1><p class="meta">🔒 端到端加密 · ', esc(table.concat(meta, " · ")), '</p>',
+        '<p class="notice" id="e2e-status">正在解密文件列表…</p>',
+        '<noscript><p class="error">解密需要启用 JavaScript。</p></noscript>',
+        '<p id="e2e-all" hidden><button class="btn primary" type="button">全部下载</button></p>',
+        '<ul class="file-list" id="e2e-files"></ul></section>',
+    })
+    return send(200, layout("加密分享 - " .. pconfig.site_name, body,
+        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/e2e.js?v=1" } }))
+end
+
+-- Live transfer recipient page: /l/<room>
+function _M.live_page(room_id)
+    local live = require "pickup.live"
+    local r = live.get(room_id)
+    if not r then
+        return message_page(404, "实时传已结束", "这个实时传房间不存在或已过期。请让对方重新发送，或使用对方给你的取件码。")
+    end
+    if r.slug then return ngx.redirect("/p/" .. r.slug, 302) end
+    local body = table.concat({
+        '<section class="pickup" id="live" data-room="', r.id, '" data-total="', r.total_bytes,
+        '" data-count="', r.file_count, '">',
+        '<h1>实时接收</h1><p class="meta">🔒 端到端加密 · ', r.file_count, ' 个文件 · ',
+        esc(_M.human_size(r.total_bytes)), '</p>',
+        '<p class="notice" id="live-status">正在连接发送方…请保持此页面打开。</p>',
+        '<noscript><p class="error">实时接收需要启用 JavaScript。</p></noscript>',
+        '<ul class="file-list" id="live-files"></ul></section>',
+    })
+    return send(200, layout("实时接收 - " .. pconfig.site_name, body,
+        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/live.js?v=1" } }))
+end
+
+function _M.live_dispatch()
+    local room_id, rest = ngx.var.uri:match("^/l/([%w]+)(.*)$")
+    if not room_id then return message_page(404, "实时传已结束", "链接不完整。") end
+    if rest == "" or rest == "/" then return _M.live_page(room_id) end
+    if rest == "/qr.svg" then
+        local r = require("pickup.live").get(room_id)
+        local qr = require "pickup.qr"
+        local svg = r and qr.available() and qr.svg(shares.public_url("/l/" .. r.id))
+        if not svg then return require("image.errors").respond(404, "not found") end
+        ngx.header["Content-Type"] = "image/svg+xml"
+        ngx.header["Cache-Control"] = "private, max-age=600"
+        ngx.print(svg)
+        return ngx.exit(200)
+    end
+    return require("image.errors").respond(404, "not found")
 end
 
 -- Sub-resources of a share: /p/<slug>/{zip,qr.svg,f/<seq>[/thumb]}
@@ -276,7 +353,7 @@ function _M.me()
         .. '<a href="#" id="logout">退出登录</a></p><ul id="share-list" class="share-list"></ul>'
         .. '<p class="muted" id="empty" hidden>还没有分享。</p></div>'
         .. '<noscript><p class="muted">此页面需要启用 JavaScript。</p></noscript></section>'
-    return send(200, layout("我的分享 - " .. pconfig.site_name, body, { scripts = { "/static/common.js?v=1", "/static/me.js?v=1" } }))
+    return send(200, layout("我的分享 - " .. pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/me.js?v=2" } }))
 end
 
 return _M

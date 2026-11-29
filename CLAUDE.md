@@ -40,5 +40,8 @@ No docker/luajit locally by default: **GitHub Actions is the test bed** (`.githu
 - **DB**: `metadata.tx(fn)` re-raises fn errors unchanged (tables allowed); `db:run` raises on SQLite errors. Migrations are positional — append only.
 - **Randomness**: use `common.rand` (OpenSSL), never `math.random`, for slugs/codes/ids.
 - **Behind Caddy**: `TRUST_X_FORWARDED_FOR=true` makes `docker-entrypoint.sh` write `conf/realip.conf` (nginx realip from private ranges), so `limit_req`/`limit_conn` and `client_ip` see the real client. Never enable it when the app port is exposed directly.
+- **Live transfers** (`lua/pickup/live.lua`, `static/live.js`, `startLive` in `static/app.js`): rooms in the `pickup_live` dict; WebSocket loops poll a per-role queue so peers on different workers can talk. Only `signal`/`key`/`status` messages are relayed. Fallback = encrypted upload + `POST /api/shares {live_room}` (same code). `?p2p=fail` on the send page forces the fallback (tests).
+- **E2E encryption** (`static/crypto.js`): never send keys or real file names to the server; encrypted shares are flagged `encrypted` and rendered by `static/e2e.js`.
+- **Testing**: do not run the app or tests on the dev machine (resource-constrained production server); push and use GitHub Actions.
 - **Timers** run on worker 0 only. Visit counting: page open without a valid token consumes a visit and redirects to `?t=`; bots (link previews) never consume.
 - Keep `PROGRESS.md` (task checklist) current; plan multi-file changes first; verify via CI.

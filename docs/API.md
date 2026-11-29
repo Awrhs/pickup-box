@@ -32,6 +32,17 @@ The response contains `code` (pickup code), `url` (share link), `qr_url`,
 | POST | `/api/shares/<id>/preview` | Owner link that does not consume a visit |
 | GET | `/api/blobs/<sha256>` | (admin) Is this content stored? |
 
+### Live transfers and end-to-end encryption
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/live` | `{"files": [{"size": n}, ...]}` → `{room, code, token, ws_path, url, qr_url, ice_servers}`. Total must be ≤ `PICKUP_P2P_MAX_SIZE`. |
+| GET (WebSocket) | `/ws/live/<room>?role=s&k=<token>` / `?role=r` | Signalling relay between the sender and one recipient. Relays only `signal` (SDP/ICE), `key` (ECDH public key / wrapped content key) and `status` messages. |
+| POST | `/api/shares` with `"encrypted": true` | End-to-end encrypted share: file #1 is the encrypted manifest, the rest are ciphertext; no previews or zip. |
+| POST | `/api/shares` with `"live_room": "<room>"` | Fallback for a live room: the share reuses the room's pickup code and a waiting recipient is redirected to it. |
+
+Encryption format (see `static/crypto.js`): AES-256-GCM, 1 MiB plaintext chunks, IV = 8-byte per-file nonce ‖ big-endian chunk index; the manifest is `IV(12) ‖ ciphertext` of `{v, title, files: [{name, size, type, nonce}]}`. The key is base64url in the link fragment `#k=`.
+
 `expires_in` accepts seconds or a duration such as `90m`, `24h`, `7d`.
 `max_visits = 0` means unlimited.
 

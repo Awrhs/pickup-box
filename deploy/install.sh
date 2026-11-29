@@ -139,6 +139,16 @@ location / {
     proxy_set_header X-Forwarded-Proto \$scheme;
     proxy_pass http://127.0.0.1:$port;
 }
+location /ws/ {
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade \$http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host \$host;
+    proxy_set_header X-Forwarded-For \$remote_addr;
+    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_read_timeout 3600s;
+    proxy_pass http://127.0.0.1:$port;
+}
 location = /metrics { return 404; }
 CONF
     say "pickup-box 已在 127.0.0.1:$port 运行。还差一步：让你现有的 Web 服务器把 $domain 转发过来。"

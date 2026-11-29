@@ -11,7 +11,7 @@ local ngx = ngx
 local _M = {}
 
 local SHARE_COLS = [[id, slug, code, title, owner, owner_name, created_at, expires_at,
-    max_visits, visit_count, revoked, file_count, total_bytes]]
+    max_visits, visit_count, revoked, file_count, total_bytes, encrypted]]
 
 -- ---------------------------------------------------------------- names --
 
@@ -138,7 +138,10 @@ end
 -- --------------------------------------------------------------- create --
 
 -- files: array of { hash = sha256hex, name = string }
--- opts:  { expires_in = seconds, max_visits = n, title = string }
+-- opts:  { expires_in = seconds, max_visits = n, title = string,
+--          encrypted = bool (end-to-end encrypted: the server only holds
+--          ciphertext and opaque names), code = string (pre-reserved pickup
+--          code of a live room the caller owns) }
 -- Returns the share row or nil, error_code, http_status.
 function _M.create(subject, files, opts)
     opts = opts or {}
@@ -181,25 +184,38 @@ function _M.create(subject, files, opts)
             local cand = rand.base62(pconfig.slug_length)
             if not db:query_row("SELECT 1 AS x FROM shares WHERE slug=?", cand) then slug = cand break end
         end
-        local code
-        for _ = 1, 50 do
-            local cand = rand.digits(pconfig.code_length)
-            if not db:query_row("SELECT 1 AS x FROM shares WHERE code=?", cand) then code = cand break end
+        local live = require "pickup.live"
+        local code = opts.code
+        if code and db:query_row("SELECT 1 AS x FROM shares WHERE code=?", code) then code = nil end
+        if not code then
+            for _ = 1, 50 do
+                local cand = rand.digits(pconfig.code_length)
+                if not db:query_row("SELECT 1 AS x FROM shares WHERE code=?", cand)
+                   and not live.code_taken(cand) then
+                    code = cand
+                    break
+                end
+            end
         end
         if not slug or not code then error({ code = "no_free_code" }) end
 
         db:run([[INSERT INTO shares(slug, code, title, owner, owner_name, created_at, expires_at,
-                    max_visits, visit_count, revoked, file_count, total_bytes)
-                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)]],
+                    max_visits, visit_count, revoked, file_count, total_bytes, encrypted)
+                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)]],
             slug, code, title, subject.hash, subject.name or "", now, now + expires_in,
-            max_visits, #hashes, total)
+            max_visits, #hashes, total, opts.encrypted and 1 or 0)
         local id = db:last_insert_rowid()
         for i, b in ipairs(blobs) do
-            local mime = b.mime
-            if b.kind == "other" then mime = sniff.mime_for_name(names[i]) end
+            local mime, kind = b.mime, b.kind or "other"
+            if opts.encrypted then
+                -- Ciphertext: never preview or render it, whatever it looks like.
+                mime, kind = "application/octet-stream", "other"
+            elseif kind == "other" then
+                mime = sniff.mime_for_name(names[i])
+            end
             db:run([[INSERT INTO share_files(share_id, seq, blob_hash, name, size_bytes, mime, kind)
                      VALUES(?, ?, ?, ?, ?, ?, ?)]],
-                id, i, b.hash, names[i], tonumber(b.size_bytes), mime, b.kind or "other")
+                id, i, b.hash, names[i], tonumber(b.size_bytes), mime, kind)
         end
         return id
     end)
@@ -322,6 +338,7 @@ function _M.to_json(share, files)
         expires_in = math.max(0, share.expires_at - now), max_visits = share.max_visits,
         visit_count = share.visit_count, state = _M.state(share, now),
         file_count = share.file_count, total_bytes = share.total_bytes,
+        encrypted = tonumber(share.encrypted) == 1,
         url = _M.public_url("/p/" .. share.slug),
         qr_url = _M.public_url("/p/" .. share.slug .. "/qr.svg"),
     }

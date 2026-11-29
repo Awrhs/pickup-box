@@ -183,6 +183,8 @@ local MIGRATIONS = {
     [[ALTER TABLE images ADD COLUMN crc32 INTEGER;]],
     -- 6: finished tus uploads remember the blob they produced.
     [[ALTER TABLE tus_sessions ADD COLUMN blob_hash TEXT;]],
+    -- 7: end-to-end encrypted shares (server holds ciphertext only).
+    [[ALTER TABLE shares ADD COLUMN encrypted INTEGER NOT NULL DEFAULT 0;]],
 }
 
 function _M.apply_migrations()

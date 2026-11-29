@@ -43,6 +43,114 @@ def wait_js(page, expr, timeout=60):
     raise AssertionError("timed out waiting for: " + expr)
 
 
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def shares_count(page, base, password):
+    r = page.request.get(base + "/api/shares?limit=200", headers={"Authorization": "Bearer " + password})
+    return len(r.json()["shares"])
+
+
+def start_send(page, base, files, live=False, e2e=False, query=""):
+    page.goto(base + "/" + query)
+    expect(page.locator("#composer")).to_be_visible()
+    page.set_input_files("#files", files)
+    if live:
+        page.check("#live-mode")
+    if e2e:
+        page.check("#e2e-mode")
+    page.click("#start")
+
+
+def wait_decrypted(rp):
+    expect(rp.locator("#e2e-status")).to_contain_text("已在本机解密", timeout=120_000)
+
+
+def download_row(rp, name, label):
+    with rp.expect_download() as dl:
+        rp.locator(".file-row", has_text=name).locator("button", has_text=label).click()
+    return dl.value
+
+
+def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, errors):
+    base, pw = args.base, args.password
+
+    # ---- end-to-end encrypted share (server stores ciphertext only) -------
+    start_send(page, base, [photo, note], e2e=True)
+    expect(page.locator(".result .link a")).to_be_visible(timeout=120_000)
+    link = page.get_attribute(".result .link a", "href")
+    assert "#k=" in link, link
+    r = page.request.get(base + "/api/shares?limit=1", headers={"Authorization": "Bearer " + pw})
+    sid = r.json()["shares"][0]["id"]
+    info = page.request.get(base + "/api/shares/%d" % sid, headers={"Authorization": "Bearer " + pw}).json()
+    assert info["encrypted"] is True, info
+    names = [f["name"] for f in info["files"]]
+    assert names == ["0.manifest", "1.bin", "2.bin"], names  # real names never reach the server
+    ctx = browser.new_context(**ctx_kwargs("Pixel 7"))
+    rp = ctx.new_page()
+    rp.on("pageerror", lambda e: errors.append(str(e)))
+    rp.goto(link)
+    wait_decrypted(rp)
+    expect(rp.locator("#e2e-files")).to_contain_text("note.txt")
+    d = download_row(rp, "note.txt", "下载")
+    assert d.suggested_filename == "note.txt" and read(d.path()) == read(note)
+    d = download_row(rp, os.path.basename(photo), "下载")
+    assert read(d.path()) == read(photo)
+    rp.screenshot(path=f"{args.shots}/6-e2e.png", full_page=True)
+    rp.goto(link.split("#")[0])          # without the key
+    expect(rp.locator("#e2e-status")).to_contain_text("完整链接")
+    ctx.close()
+    print("encrypted share ok")
+
+    if args.browser != "chromium":
+        return
+
+    # ---- live transfer: direct (WebRTC), nothing stored on the server ------
+    before = shares_count(page, base, pw)
+    start_send(page, base, [note, big], live=True)
+    expect(page.locator("#live-panel .code")).to_be_visible(timeout=30_000)
+    code = page.inner_text("#live-panel .code").strip()
+    page.screenshot(path=f"{args.shots}/7-live-waiting.png", full_page=True)
+    ctx = browser.new_context(**ctx_kwargs("Pixel 7"))
+    rp = ctx.new_page()
+    rp.on("pageerror", lambda e: errors.append(str(e)))
+    rp.goto(base + "/")
+    rp.fill("input[name=code]", code)
+    rp.click("#pickup button")
+    expect(rp).to_have_url(re.compile(r"/l/[A-Za-z0-9]+$"))
+    expect(rp.locator("#live-status")).to_contain_text("全部接收完成", timeout=120_000)
+    expect(page.locator("#live-panel")).to_contain_text("已直接发送完成", timeout=30_000)
+    d = download_row(rp, "video-backup.bin", "保存")
+    assert read(d.path()) == read(big), "direct transfer corrupted the file"
+    d = download_row(rp, "note.txt", "保存")
+    assert read(d.path()) == read(note)
+    rp.screenshot(path=f"{args.shots}/8-live-received.png", full_page=True)
+    assert shares_count(page, base, pw) == before, "a direct transfer must not create a server share"
+    ctx.close()
+    print("live direct transfer ok (no server copy)")
+
+    # ---- live transfer: forced failure -> encrypted server fallback --------
+    start_send(page, base, [note, photo], live=True, query="?p2p=fail")
+    expect(page.locator("#live-panel .code")).to_be_visible(timeout=30_000)
+    code = page.inner_text("#live-panel .code").strip()
+    ctx = browser.new_context(**ctx_kwargs("Pixel 7"))
+    rp = ctx.new_page()
+    rp.on("pageerror", lambda e: errors.append(str(e)))
+    rp.goto(base + "/")
+    rp.fill("input[name=code]", code)
+    rp.click("#pickup button")
+    expect(rp).to_have_url(re.compile(r"/p/[A-Za-z0-9]+.*#k="), timeout=120_000)
+    wait_decrypted(rp)
+    d = download_row(rp, "note.txt", "下载")
+    assert read(d.path()) == read(note)
+    rp.screenshot(path=f"{args.shots}/9-live-fallback.png", full_page=True)
+    expect(page.locator(".result")).to_contain_text("直连没有成功", timeout=30_000)
+    ctx.close()
+    print("live fallback ok (encrypted server copy, same code)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1")
@@ -63,7 +171,17 @@ def main():
         f.write(os.urandom(9 * 1024 * 1024 + 4321))
 
     with sync_playwright() as p:
-        browser = getattr(p, args.browser).launch()
+        launch = {}
+        if args.browser == "chromium":
+            # Use real host addresses instead of mDNS names for WebRTC so two
+            # browser contexts on the CI machine can connect directly.
+            launch["args"] = ["--disable-features=WebRtcHideLocalIpsWithMdns"]
+        browser = getattr(p, args.browser).launch(**launch)
+
+        def ctx_kwargs(device):
+            kw = dict(p.devices[device])
+            kw["accept_downloads"] = True
+            return kw
         sender_ctx = browser.new_context(**p.devices["iPhone 13"], accept_downloads=True)
         page = sender_ctx.new_page()
         errors = []
@@ -170,6 +288,7 @@ def main():
         rp.click("#pickup button")
         expect(rp.locator("#pickup .error")).to_be_visible()
 
+        encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, errors)
         browser.close()
 
     if errors:

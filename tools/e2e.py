@@ -112,6 +112,81 @@ def multipart(files):
     return out.getvalue(), f"multipart/form-data; boundary={boundary}"
 
 
+class WS:
+    """Minimal WebSocket client (text frames only) for signalling tests."""
+
+    def __init__(self, client, path):
+        self.sock = client.raw_socket()
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (f"GET {path} HTTP/1.1\r\nHost: {client.netloc}\r\nUpgrade: websocket\r\n"
+               f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n"
+               f"User-Agent: e2e\r\n\r\n")
+        self.sock.sendall(req.encode())
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                break
+            head += chunk
+        status_line = head.split(b"\r\n", 1)[0].decode(errors="replace")
+        self.status = int(status_line.split()[1]) if len(status_line.split()) > 1 else 0
+        self.buf = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
+
+    def send(self, obj):
+        data = json.dumps(obj).encode()
+        mask = os.urandom(4)
+        n = len(data)
+        hdr = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n))
+        self.sock.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def _read(self, n):
+        while len(self.buf) < n:
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise EOFError
+            self.buf += chunk
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def recv(self, timeout=10.0):
+        """Next text message as a dict (skips ping/pong), or None on timeout/close."""
+        self.sock.settimeout(timeout)
+        try:
+            while True:
+                b0, b1 = self._read(2)
+                op, n = b0 & 0x0F, b1 & 0x7F
+                if n == 126:
+                    n = struct.unpack(">H", self._read(2))[0]
+                elif n == 127:
+                    n = struct.unpack(">Q", self._read(8))[0]
+                payload = self._read(n)
+                if op == 0x8:
+                    return None
+                if op == 0x9:  # ping -> pong
+                    self.sock.sendall(bytes([0x8A, 0x80]) + os.urandom(4))
+                    continue
+                if op == 0x1:
+                    return json.loads(payload)
+        except (socket.timeout, EOFError, OSError):
+            return None
+
+    def wait_for(self, kind, timeout=10.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            m = self.recv(max(0.1, end - time.time()))
+            if m is None:
+                return None
+            if m.get("t") == kind:
+                return m
+        return None
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
 class T:
     def __init__(self, args):
         self.c = Client(args.base, args.insecure)
@@ -429,6 +504,78 @@ class T:
             st, _, html = self.open_page(s["slug"])
             check("expired share page 410", st == 410 and "过期" in html)
 
+    def live_tests(self):
+        print("== live transfer (signalling, fallback)")
+        st, _ = self.api("POST", "/api/live", {"files": [{"size": 10}]}, pw="definitely-wrong-password")
+        check("live room needs a password", st == 401)
+        st, _ = self.api("POST", "/api/live", {"files": [{"size": 10 ** 15}]})
+        check("live room refuses sizes over the direct limit", st == 413)
+        st, room = self.api("POST", "/api/live", {"files": [{"size": 5}, {"size": 7}]})
+        check("live room created", st == 201 and room and len(room.get("code", "")) == 6 and room.get("token"), str(room))
+        rid, code = room["room"], room["code"]
+
+        st, hd, _ = self.c.req("GET", f"/c/{code}")
+        check("pickup code of a live room opens the live page", st == 302 and hd.get("location") == f"/l/{rid}")
+        st, _, body = self.c.req("GET", f"/l/{rid}")
+        check("live recipient page", st == 200 and "实时接收" in body.decode())
+        st, _, body = self.c.req("GET", f"/l/{rid}/qr.svg")
+        check("live QR code", st == 200 and body.startswith(b"<svg"))
+
+        bad = WS(self.c, f"{room['ws_path']}?role=s&k=wrong")
+        check("sender with a wrong token is refused", bad.status == 403, f"status={bad.status}")
+        bad.close()
+
+        s = WS(self.c, f"{room['ws_path']}?role=s&k={room['token']}")
+        check("sender websocket upgraded", s.status == 101, f"status={s.status}")
+        hello = s.wait_for("hello")
+        check("sender hello", hello is not None and hello.get("peer_present") is False, str(hello))
+        r = WS(self.c, f"{room['ws_path']}?role=r")
+        hello_r = r.wait_for("hello")
+        check("recipient sees the sender present", hello_r is not None and hello_r.get("peer_present") is True)
+        check("sender notified when the recipient joins", s.wait_for("peer-joined") is not None)
+
+        s.send({"t": "signal", "data": {"sdp": {"type": "offer", "sdp": "v=0 test"}}})
+        m = r.wait_for("signal")
+        check("signal relayed sender -> recipient", m is not None and m["data"]["sdp"]["sdp"] == "v=0 test", str(m))
+        r.send({"t": "key", "pub": "recipient-public-key"})
+        m = s.wait_for("key")
+        check("key relayed recipient -> sender", m is not None and m.get("pub") == "recipient-public-key", str(m))
+        r.send({"t": "evil", "data": "x"})
+        check("unknown message types are not relayed", s.wait_for("evil", timeout=2) is None)
+
+        r2 = WS(self.c, f"{room['ws_path']}?role=r")
+        check("a second recipient is turned away", r2.wait_for("busy", timeout=5) is not None)
+        r2.close()
+
+        # Fallback: the sender uploads ciphertext and creates an encrypted
+        # share bound to the room; the waiting recipient is redirected.
+        blob = os.urandom(2048)
+        h, _, _ = self.tus_upload(blob, "encrypted.bin")
+        h2, _, _ = self.tus_upload(os.urandom(64), "encrypted.bin")
+        st, share = self.api("POST", "/api/shares", {
+            "files": [{"hash": h2, "name": "0.manifest"}, {"hash": h, "name": "1.bin"}],
+            "encrypted": True, "live_room": rid, "expires_in": 3600})
+        check("fallback share keeps the live code", st == 201 and share.get("code") == code
+              and share.get("encrypted") is True, str(share))
+        m = r.wait_for("fallback")
+        check("waiting recipient is sent to the share", m is not None and m.get("url") == f"/p/{share['slug']}", str(m))
+        s.close()
+        r.close()
+
+        st, hd, _ = self.c.req("GET", f"/c/{code}")
+        check("the same code now opens the share", st == 302 and hd.get("location") == f"/p/{share['slug']}")
+        st, tok, html = self.open_page(share["slug"])
+        check("encrypted share page has no previews or zip", st == 200 and "加密分享" in html
+              and "/thumb" not in html and "/zip" not in html)
+        q = "t=" + urllib.parse.quote(tok)
+        st, hd, data = self.c.req("GET", f"/p/{share['slug']}/f/2?{q}&dl=1")
+        check("ciphertext served as an opaque download", st == 200 and data == blob
+              and hd.get("content-type") == "application/octet-stream")
+        st, _, _ = self.c.req("GET", f"/p/{share['slug']}/f/2/thumb?{q}")
+        check("no previews for encrypted shares", st == 404)
+        st, _ = self.api("POST", "/api/shares", {"files": [{"hash": h, "name": "x"}], "live_room": "nosuchroom"})
+        check("unknown live room refused", st == 409)
+
     def gc_tests(self):
         print("== garbage collection")
         data = os.urandom(4096)
@@ -488,7 +635,7 @@ def main():
     if args.only:
         groups = {"basics": t.basics, "auth": t.auth_tests, "uploads": t.upload_tests,
                   "shares": t.share_tests, "visits": t.visit_tests,
-                  "lifecycle": t.lifecycle_tests, "gc": t.gc_tests}
+                  "lifecycle": t.lifecycle_tests, "live": t.live_tests, "gc": t.gc_tests}
         for g in args.only.split(","):
             groups[g.strip()]()
     else:
@@ -498,6 +645,7 @@ def main():
         t.share_tests()
         t.visit_tests()
         t.lifecycle_tests()
+        t.live_tests()
         if args.gc:
             t.gc_tests()
         if args.destructive:

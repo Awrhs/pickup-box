@@ -105,3 +105,12 @@ input, select { font: inherit; color: var(--text); background: var(--card); bord
 .badge { font-size: .75rem; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); color: var(--muted); }
 .badge.live { color: var(--ok); border-color: var(--ok); }
 [hidden] { display: none !important; }
+
+.opts.checks { flex-direction: column; align-items: flex-start; gap: 6px; }
+.opts.checks label { font-size: .85rem; align-items: flex-start; }
+.opts.checks input { margin-top: 3px; }
+.file-list { list-style: none; padding: 0; margin: 12px 0 0; }
+.file-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.file-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-row .size { color: var(--muted); font-size: .85rem; }
+.file-row .btn { padding: 6px 12px; font-size: .85rem; }

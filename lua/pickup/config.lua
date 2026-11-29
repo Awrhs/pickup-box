@@ -99,6 +99,20 @@ _M.min_password_len = int_env("PICKUP_MIN_PASSWORD_LENGTH", 12, 8, 128)
 -- it /metrics only answers requests from inside the container.
 _M.metrics_token    = env("PICKUP_METRICS_TOKEN")
 
+-- Live (peer-to-peer) transfers.
+-- Largest total size sent directly between browsers; bigger sends go through
+-- the server (end-to-end encrypted). 0 disables live transfers.
+_M.p2p_max_bytes    = size_env("PICKUP_P2P_MAX_SIZE", 500 * 1024 ^ 2)
+-- How long a live room waits for the recipient.
+_M.live_ttl         = dur_env("PICKUP_LIVE_TTL", 30 * 60)
+-- ICE servers for NAT traversal, e.g. "stun:files.example.com:3478"
+-- (the optional coturn service in deploy/). Empty: direct connections only
+-- work on the same network or over IPv6, otherwise the server fallback is used.
+_M.stun_urls = {}
+for u in string.gmatch(env("PICKUP_STUN_URLS") or "", "[^,%s]+") do
+    if u:match("^stuns?:") or u:match("^turns?:") then _M.stun_urls[#_M.stun_urls + 1] = u end
+end
+
 -- Expiry choices offered by the upload page (seconds), clamped to limits.
 _M.expiry_choices = {}
 for _, s in ipairs({ 3600, 86400, 3 * 86400, 7 * 86400, 30 * 86400 }) do

@@ -81,6 +81,20 @@ sudo systemctl restart caddy
 sudo nginx -t && sudo nginx -s reload
 ```
 
+## 可选：让“实时传”更容易直连（STUN）
+
+“实时传”在双方处于同一局域网或都有 IPv6 时通常能直接连上；如果想提高在手机流量等复杂网络下的直连成功率，可以启用自带的 STUN 打洞服务（只帮浏览器发现自己的公网地址，不转发任何文件数据）：
+
+1. 防火墙 / 安全组放行 **UDP 和 TCP 3478**。
+2. 在 `pickup-box/.env` 末尾加两行，然后执行 `sudo docker compose up -d`：
+
+   ```bash
+   COMPOSE_PROFILES=stun
+   PICKUP_STUN_URLS=stun:files.example.com:3478
+   ```
+
+不启用也没关系：连不上时会自动改为加密上传到服务器，对方用同一个取件码取件。
+
 ## 第 4 步：验证
 
 ```bash

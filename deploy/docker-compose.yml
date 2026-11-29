@@ -43,6 +43,23 @@ services:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
+  # Optional STUN server for live (peer-to-peer) transfers: enable with
+  # COMPOSE_PROFILES=stun and PICKUP_STUN_URLS=stun:<your domain>:3478 in .env,
+  # and open UDP+TCP 3478 in the firewall. It only helps browsers discover
+  # their public address; it never relays file data.
+  stun:
+    image: ${COTURN_IMAGE:-coturn/coturn:4.6.2}
+    profiles: [ "stun" ]
+    restart: unless-stopped
+    command: [ "--stun-only", "--listening-port=3478", "--no-cli", "--no-tls", "--no-dtls",
+               "--log-file=stdout", "--simple-log", "--no-software-attribute" ]
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
 volumes:
   pickup-data:
   caddy-data:

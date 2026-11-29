@@ -28,6 +28,22 @@ pickup-box is meant to run behind the bundled Caddy reverse proxy (HTTPS).
   images, video and audio may be shown inline, always with `X-Content-Type-
   Options: nosniff` and a sandboxing CSP; everything else (HTML, SVG, PDF, …)
   is served as an attachment. Pages use a strict CSP without inline scripts.
+- **Live transfers** go browser-to-browser over a WebRTC data channel, which
+  is always encrypted (DTLS). The server only relays signalling (SDP, ICE
+  candidates, keys). A malicious server could in principle substitute the
+  DTLS fingerprints in the relayed SDP (man in the middle); end-to-end
+  encryption here therefore assumes the server software is not tampered with.
+- **End-to-end encrypted shares** (the option on the send page, and every
+  live-transfer fallback) are encrypted in the browser with AES-256-GCM before
+  upload; file names and sizes are inside an encrypted manifest. The key is in
+  the URL fragment, which browsers do not send to servers, or (live fallback)
+  wrapped with an ECDH P-256 key agreed with the recipient's page. The server
+  stores and serves ciphertext only. Trade-offs: no previews or zip, and the
+  6-digit pickup code alone cannot decrypt — recipients need the full link.
+  As with any web app, the JavaScript doing the encryption is served by the
+  same server, so a compromised server could ship altered code.
+- **Plain shares** (the default) are protected in transit by HTTPS but stored
+  unencrypted, which is what makes previews, zip and code-only pickup work.
 - **Storage** is content-addressed by SHA-256. Expired or revoked shares stop
   working immediately; their files are deleted by the garbage collector once
   no live share references them.
