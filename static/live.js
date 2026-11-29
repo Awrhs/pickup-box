@@ -78,7 +78,7 @@
   }
 
   function setupPeer(iceServers) {
-    pc = new RTCPeerConnection({ iceServers: iceServers || [] });
+    pc = new RTCPeerConnection({ iceServers: Array.isArray(iceServers) ? iceServers : [] });
     pc.onicecandidate = function (e) { if (e.candidate) signal({ candidate: e.candidate }); };
     pc.ondatachannel = function (e) {
       dc = e.channel;
@@ -94,7 +94,9 @@
     log('signal', data.sdp ? data.sdp.type : 'candidate');
     var p = Promise.resolve();
     if (data.sdp) {
-      if (!pc) setupPeer(data.ice);
+      if (!pc) {
+        try { setupPeer(data.ice); } catch (e) { log('peer setup failed', e && e.message); return; }
+      }
       p = pc.setRemoteDescription(data.sdp).then(function () {
         if (data.sdp.type === 'offer') {
           return pc.createAnswer().then(function (a) { return pc.setLocalDescription(a); })

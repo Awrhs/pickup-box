@@ -133,7 +133,7 @@ function _M.index(err_msg)
         '<div id="result" hidden></div>',
         '</section>',
     })
-    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/app.js?v=6" } }))
+    return send(err_msg and 404 or 200, layout(pconfig.site_name, body, { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/app.js?v=7" } }))
 end
 
 -- GET /c?code=123456 and /c/123456
@@ -296,7 +296,7 @@ function _M.live_page(room_id)
         '<ul class="file-list" id="live-files"></ul></section>',
     })
     return send(200, layout("实时接收 - " .. pconfig.site_name, body,
-        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/live.js?v=2" } }))
+        { scripts = { "/static/common.js?v=2", "/static/crypto.js?v=1", "/static/live.js?v=3" } }))
 end
 
 function _M.live_dispatch()

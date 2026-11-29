@@ -512,6 +512,7 @@ class T:
         check("live room refuses sizes over the direct limit", st == 413)
         st, room = self.api("POST", "/api/live", {"files": [{"size": 5}, {"size": 7}]})
         check("live room created", st == 201 and room and len(room.get("code", "")) == 6 and room.get("token"), str(room))
+        check("ice_servers is a JSON array", isinstance(room.get("ice_servers"), list), str(room.get("ice_servers")))
         rid, code = room["room"], room["code"]
 
         st, hd, _ = self.c.req("GET", f"/c/{code}")

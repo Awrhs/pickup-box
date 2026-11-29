@@ -409,11 +409,17 @@
       pc = dc = null;
     }
 
+    var iceServers = Array.isArray(room.ice_servers) ? room.ice_servers : [];
+
     function startPeer() {
       log('startPeer', fellBack, done);
       if (fellBack || done) return;
+      try { openPeer(); } catch (e) { log('peer setup failed', e && e.message); fallback('error'); }
+    }
+
+    function openPeer() {
       closePeer();
-      var conf = { iceServers: room.ice_servers || [] };
+      var conf = { iceServers: iceServers };
       if (forceP2PFail) conf.iceTransportPolicy = 'relay';
       pc = new RTCPeerConnection(conf);
       dc = pc.createDataChannel('files', { ordered: true });
@@ -437,8 +443,8 @@
         }
       };
       pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () {
-        sendWS({ t: 'signal', data: { sdp: pc.localDescription, ice: room.ice_servers || [] } });
-      });
+        sendWS({ t: 'signal', data: { sdp: pc.localDescription, ice: iceServers } });
+      }).catch(function (e) { log('offer failed', e && e.message); fallback('error'); });
       say('对方已打开，正在建立直连…');
       timer = setTimeout(function () { fallback('timeout'); }, CONNECT_TIMEOUT);
     }
