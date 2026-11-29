@@ -190,6 +190,33 @@ jobs:
           sh deploy/install.sh
           for i in $(seq 1 90); do curl -skf https://localhost/healthz >/dev/null && break; sleep 1; done
           curl -sk https://localhost/readyz; echo
+      - name: Optional STUN service (coturn) answers binding requests
+        working-directory: ${{ runner.temp }}/pb
+        run: |
+          printf 'COMPOSE_PROFILES=stun\nPICKUP_STUN_URLS=stun:localhost:3478\n' >> .env
+          docker compose up -d
+          for i in $(seq 1 60); do curl -skf https://localhost/healthz >/dev/null && break; sleep 1; done
+          python3 -I - <<'PY'
+          import os, socket, struct, time
+          tid = os.urandom(12)
+          req = struct.pack(">HHI", 0x0001, 0, 0x2112A442) + tid
+          s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+          s.settimeout(3)
+          for attempt in range(20):
+              try:
+                  s.sendto(req, ("127.0.0.1", 3478))
+                  data, _ = s.recvfrom(2048)
+                  break
+              except OSError:
+                  time.sleep(1)
+          else:
+              raise SystemExit("no STUN response")
+          assert data[:2] == b"\x01\x01" and data[8:20] == tid, data[:20]
+          print("STUN binding success response received")
+          PY
+          curl -sk -X POST -H 'Authorization: Bearer ci-deploy-password-123' \
+            -H 'Content-Type: application/json' -d '{"files":[{"size":1}]}' https://localhost/api/live \
+            | grep -q '"stun:localhost:3478"'
       - name: HTTP redirects to HTTPS
         run: test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/)" = 308
       - name: End-to-end over HTTPS through Caddy
@@ -307,7 +334,7 @@ jobs:
             -v "$PWD/nginx-server.conf:/etc/nginx/conf.d/default.conf:ro" \
             -v "$RUNNER_TEMP/pb/nginx-site.conf:/etc/nginx/pickup.conf:ro" nginx:1.27-alpine
           for i in $(seq 1 30); do curl -sf http://localhost:8081/healthz >/dev/null && break; sleep 1; done
-          python3 -I tools/e2e.py --base http://localhost:8081 --password ci-proxy-password-123 --only basics,uploads,shares
+          python3 -I tools/e2e.py --base http://localhost:8081 --password ci-proxy-password-123 --only basics,uploads,shares,live
       - name: Logs
         if: always()
         run: |
