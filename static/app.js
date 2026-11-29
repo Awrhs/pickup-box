@@ -399,6 +399,7 @@
     ]));
     livePanel.appendChild(queueEl);
     function say(t) { status.textContent = t; }
+    function log() { if (window.console) console.info.apply(console, ['[live] sender'].concat([].slice.call(arguments))); }
     function sendWS(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
 
     function closePeer() {
@@ -409,6 +410,7 @@
     }
 
     function startPeer() {
+      log('startPeer', fellBack, done);
       if (fellBack || done) return;
       closePeer();
       var conf = { iceServers: room.ice_servers || [] };
@@ -419,9 +421,10 @@
       dc.bufferedAmountLowThreshold = 1024 * 1024;
       pc.onicecandidate = function (e) { if (e.candidate) sendWS({ t: 'signal', data: { candidate: e.candidate } }); };
       pc.onconnectionstatechange = function () {
+        log('connection', pc && pc.connectionState);
         if (pc && pc.connectionState === 'failed') fallback('failed');
       };
-      dc.onopen = function () { clearTimeout(timer); timer = null; sendFiles(dc); };
+      dc.onopen = function () { log('channel open'); clearTimeout(timer); timer = null; sendFiles(dc); };
       dc.onclose = function () { if (!done) fallback('closed'); };
       dc.onmessage = function (ev) {
         var m = JSON.parse(ev.data);
@@ -490,6 +493,7 @@
     }
 
     function fallback(reason) {
+      log('fallback', reason, fellBack, done);
       if (fellBack || done) return;
       fellBack = true;
       closePeer();
@@ -511,14 +515,16 @@
         livePanel.hidden = true;
         showResult(res.share, res.key, { live: true, direct: sent });
         if (ws) ws.close();
-      }).catch(failed);
+      }).catch(function (err) { log('fallback failed', err && err.message); failed(err); });
     }
 
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     function connect() {
       ws = new WebSocket(proto + location.host + room.ws_path + '?role=s&k=' + encodeURIComponent(room.token));
+      ws.onopen = function () { log('ws open'); };
       ws.onmessage = function (ev) {
         var m = JSON.parse(ev.data);
+        log('ws', m.t);
         if (m.t === 'hello' && m.peer_present) startPeer();
         else if (m.t === 'peer-joined') startPeer();
         else if (m.t === 'key' && m.pub) peerPub = m.pub;
@@ -530,7 +536,8 @@
           fallback('expired');
         }
       };
-      ws.onclose = function () {
+      ws.onclose = function (e) {
+        log('ws closed', e && e.code);
         if (!done && !fellBack) setTimeout(connect, 2000);
       };
     }

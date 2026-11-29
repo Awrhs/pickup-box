@@ -76,6 +76,7 @@ def download_row(rp, name, label):
 
 def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, errors):
     base, pw = args.base, args.password
+    page.on("console", lambda m: m.text.startswith("[live]") and print("   ", m.text))
 
     # ---- end-to-end encrypted share (server stores ciphertext only) -------
     start_send(page, base, [photo, note], e2e=True)
@@ -116,11 +117,18 @@ def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, er
     ctx = browser.new_context(**ctx_kwargs("Pixel 7"))
     rp = ctx.new_page()
     rp.on("pageerror", lambda e: errors.append(str(e)))
+    rp.on("console", lambda m: m.text.startswith("[live]") and print("   ", m.text))
     rp.goto(base + "/")
     rp.fill("input[name=code]", code)
     rp.click("#pickup button")
     expect(rp).to_have_url(re.compile(r"/l/[A-Za-z0-9]+$"))
-    expect(rp.locator("#live-status")).to_contain_text("全部接收完成", timeout=120_000)
+    try:
+        expect(rp.locator("#live-status")).to_contain_text("全部接收完成", timeout=60_000)
+    except Exception:
+        page.screenshot(path=f"{args.shots}/x-live-sender.png", full_page=True)
+        rp.screenshot(path=f"{args.shots}/x-live-recipient.png", full_page=True)
+        print("sender panel:", page.inner_text("#live-panel"))
+        raise
     expect(page.locator("#live-panel")).to_contain_text("已直接发送完成", timeout=30_000)
     d = download_row(rp, "video-backup.bin", "保存")
     assert read(d.path()) == read(big), "direct transfer corrupted the file"
@@ -138,6 +146,7 @@ def encryption_and_live(p, browser, args, page, photo, note, big, ctx_kwargs, er
     ctx = browser.new_context(**ctx_kwargs("Pixel 7"))
     rp = ctx.new_page()
     rp.on("pageerror", lambda e: errors.append(str(e)))
+    rp.on("console", lambda m: m.text.startswith("[live]") and print("   ", m.text))
     rp.goto(base + "/")
     rp.fill("input[name=code]", code)
     rp.click("#pickup button")

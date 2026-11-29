@@ -11,6 +11,7 @@
   var status = document.getElementById('live-status');
   var list = document.getElementById('live-files');
   function say(msg, isError) { status.textContent = msg; status.className = isError ? 'error' : 'notice'; }
+  function log() { if (window.console) console.info.apply(console, ['[live] recipient'].concat([].slice.call(arguments))); }
 
   if (!window.RTCPeerConnection || !window.WebSocket || !C.available) {
     say('这个浏览器不支持实时接收。请让发送方点“直接上传”，然后用取件码取件。', true);
@@ -90,6 +91,7 @@
   }
 
   function onSignal(data) {
+    log('signal', data.sdp ? data.sdp.type : 'candidate');
     var p = Promise.resolve();
     if (data.sdp) {
       if (!pc) setupPeer(data.ice);
@@ -102,7 +104,7 @@
     } else if (data.candidate && pc) {
       p = pc.addIceCandidate(data.candidate);
     }
-    p.catch(function () {});
+    p.catch(function (e) { log('signal error', e && e.message); });
   }
 
   function sendKey() {
@@ -115,6 +117,7 @@
     ws = new WebSocket(proto + location.host + '/ws/live/' + room + '?role=r');
     ws.onmessage = function (ev) {
       var m = JSON.parse(ev.data);
+      log('ws', m.t);
       if (m.t === 'hello') {
         say(m.peer_present ? '已找到发送方，正在建立直连…' : '等待发送方…请保持此页面打开。');
         sendKey();
