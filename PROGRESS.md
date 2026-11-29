@@ -124,7 +124,7 @@
 - [x] coturn（STUN only）可选服务（compose profile `stun`）与文档；CI 实际发送 STUN Binding 请求验证
 - [x] CI：信令/兜底 API 测试（自写 WebSocket 客户端，经开发栈、Caddy、nginx 三种前端）；Playwright 加密分享、直连成功并确认服务器无副本、强制失败兜底；发布镜像在 amd64/arm64 上跑实时传测试
 - [ ] 真实网络（手机流量、不同运营商）下的直连成功率——需真机实测
-- [ ] Safari / 微信内置浏览器的实时传——WebKit 的 WebRTC 在 CI 中不可用，需真机实测（加密分享在 WebKit 下已测试通过）
+- [x] Safari 内核（WebKit）的实时传：CI 中直连与兜底均通过（此前误以为 WebKit 无法测试 WebRTC）
 
 ## 决策记录
 
